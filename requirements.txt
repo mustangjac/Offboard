@@ -1,0 +1,5 @@
+click>=8.1
+msal>=1.24
+requests>=2.31
+rich>=13.0
+python-dotenv>=1.0

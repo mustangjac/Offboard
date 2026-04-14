@@ -1,0 +1,21 @@
+# Environment / secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Reports
+offboard_report_*.txt
+
+# Editor
+.vscode/
+.idea/
+*.swp

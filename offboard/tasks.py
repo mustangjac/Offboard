@@ -342,6 +342,164 @@ def remove_manager(client: GraphClient, user_id: str) -> TaskResult:
 
 
 # ---------------------------------------------------------------------------
+# Task: Prepend display name with "zzInactive - "
+# ---------------------------------------------------------------------------
+
+_INACTIVE_PREFIX = "zzInactive - "
+
+
+def prepend_display_name(client: GraphClient, user_id: str) -> TaskResult:
+    """Prefix the user's display name with 'zzInactive - ' for easy identification."""
+    task = "Rename (zzInactive prefix)"
+    try:
+        user = client.get(f"/users/{user_id}", params={"$select": "displayName"})
+        current_name: str = user.get("displayName", "")
+
+        if current_name.startswith(_INACTIVE_PREFIX):
+            return _ok(task, f"Already prefixed: {current_name}")
+
+        new_name = f"{_INACTIVE_PREFIX}{current_name}"
+        client.patch(f"/users/{user_id}", {"displayName": new_name})
+        return _ok(task, f"Renamed to: {new_name}", {"display_name": new_name})
+    except Exception as e:
+        return _fail(task, str(e))
+
+
+# ---------------------------------------------------------------------------
+# Task: Convert mailbox to shared
+# ---------------------------------------------------------------------------
+
+def convert_to_shared_mailbox(client: GraphClient, user_id: str) -> TaskResult:
+    """Convert the user's Exchange Online mailbox to a shared mailbox (Graph beta)."""
+    task = "Convert to Shared Mailbox"
+    try:
+        client.post_beta(f"/users/{user_id}/convertToSharedMailbox")
+        return _ok(task, "Mailbox converted to shared mailbox type")
+    except GraphError as e:
+        hint = ""
+        if e.status_code == 400:
+            hint = " — user may have no Exchange Online mailbox, or mailbox is already shared"
+        elif e.status_code == 404:
+            hint = " — user or mailbox not found; check Exchange Online licensing"
+        return _fail(task, str(e) + hint)
+    except Exception as e:
+        return _fail(task, str(e))
+
+
+# ---------------------------------------------------------------------------
+# Task: Grant manager Full Access + Send As mailbox permissions
+# ---------------------------------------------------------------------------
+
+# Exchange mailbox permissions (Full Access / Send As) are Exchange Online ACEs.
+# They are NOT present in Microsoft Graph API v1.0.  The beta endpoint paths below
+# represent the best-available attempt.  If they return 4xx errors the task falls
+# back to providing the exact Exchange Online PowerShell commands instead, so the
+# IT worker always has a clear completion path regardless of tenant API coverage.
+
+def grant_manager_mailbox_access(
+    client: GraphClient,
+    user_id: str,
+    user_upn: str,
+) -> TaskResult:
+    """
+    Look up the offboarded user's manager and grant them:
+      - Full Access (read / manage the mailbox)
+      - Send As   (send email appearing as the former employee)
+
+    Falls back to providing Exchange Online PowerShell commands when the
+    Graph API beta endpoints are unavailable in the tenant.
+    """
+    task = "Grant Manager Mailbox Access"
+
+    # --- 1. Resolve manager ---
+    try:
+        manager = client.get(
+            f"/users/{user_id}/manager",
+            params={"$select": "id,displayName,userPrincipalName"},
+        )
+    except GraphError as e:
+        if e.status_code == 404:
+            return _fail(task, "No manager assigned to this user — skipping permission grant")
+        return _fail(task, f"Could not retrieve manager: {e}")
+    except Exception as e:
+        return _fail(task, f"Could not retrieve manager: {e}")
+
+    manager_id: str = manager["id"]
+    manager_upn: str = manager.get("userPrincipalName", "")
+    manager_name: str = manager.get("displayName", manager_upn)
+
+    # --- 2. Build PowerShell fallback commands (always available in details) ---
+    ps_commands: list[str] = [
+        "# Run in Exchange Online PowerShell (requires ExchangeOnlineManagement module):",
+        "# Install-Module -Name ExchangeOnlineManagement -Force",
+        "# Connect-ExchangeOnline",
+        f"# Add-MailboxPermission -Identity '{user_upn}' -User '{manager_upn}' "
+        f"-AccessRights FullAccess -AutoMapping $true",
+        f"# Add-RecipientPermission -Identity '{user_upn}' -Trustee '{manager_upn}' "
+        f"-AccessRights SendAs -Confirm:$false",
+    ]
+
+    # --- 3. Attempt Graph API beta ---
+    fa_ok = False
+    sa_ok = False
+    api_errors: list[str] = []
+
+    try:
+        client.post_beta(
+            f"/users/{user_id}/mailboxPermissions",
+            {
+                "delegateId": manager_id,
+                "accessRights": ["FullAccess"],
+                "automapping": True,
+            },
+        )
+        fa_ok = True
+    except Exception as e:
+        api_errors.append(f"FullAccess: {e}")
+
+    try:
+        client.post_beta(
+            f"/users/{user_id}/recipientPermissions",
+            {
+                "trusteeId": manager_id,
+                "accessRights": ["SendAs"],
+            },
+        )
+        sa_ok = True
+    except Exception as e:
+        api_errors.append(f"SendAs: {e}")
+
+    if fa_ok and sa_ok:
+        return _ok(
+            task,
+            f"Granted FullAccess + SendAs to {manager_name} ({manager_upn})",
+            {"manager": manager_name, "manager_upn": manager_upn},
+        )
+
+    # Graph API didn't support it — return helpful failure with PS commands.
+    granted_parts = []
+    if fa_ok:
+        granted_parts.append("FullAccess")
+    if sa_ok:
+        granted_parts.append("SendAs")
+
+    partial = f"Partial ({', '.join(granted_parts)} succeeded). " if granted_parts else ""
+    return _fail(
+        task,
+        (
+            f"{partial}Exchange ACL permissions for {manager_name} require "
+            "Exchange Online PowerShell — see details for commands."
+        ),
+        {
+            "manager": manager_name,
+            "manager_upn": manager_upn,
+            "api_errors": api_errors,
+            "powershell_commands": ps_commands,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Task: Update job title / department (mark as terminated)
 # ---------------------------------------------------------------------------
 
@@ -378,13 +536,17 @@ def run_offboarding(
     client: GraphClient,
     user_id: str,
     *,
+    user_upn: str = "",
     ooo_message: Optional[str] = None,
+    skip_rename: bool = False,
     skip_groups: bool = False,
     skip_licenses: bool = False,
     skip_mfa: bool = False,
     skip_ooo: bool = False,
     skip_hide_gal: bool = False,
     skip_manager: bool = False,
+    skip_convert_mailbox: bool = False,
+    skip_manager_perms: bool = False,
     job_title: Optional[str] = None,
     department: Optional[str] = None,
     progress_callback=None,
@@ -394,6 +556,22 @@ def run_offboarding(
 
     *progress_callback*, if provided, is called with the task name string
     before each task runs so the UI can show progress.
+
+    Task execution order
+    --------------------
+    1. Block Sign-In          — immediate security
+    2. Reset Password         — immediate security
+    3. Revoke Sessions        — immediate security
+    4. Rename (zzInactive)    — identification
+    5. Hide from GAL          — directory cleanup
+    6. Remove Manager         — directory cleanup
+    7. Remove from Groups     — directory cleanup
+    8. Convert to Shared      — mailbox (before license removal)
+    9. Grant Manager Access   — mailbox
+   10. Remove Licenses        — cost savings (after shared conversion)
+   11. Remove MFA Methods     — cleanup
+   12. Set Out-of-Office      — mailbox
+   13. Update Attributes      — optional metadata update
     """
 
     def _run(name: str, fn) -> TaskResult:
@@ -408,12 +586,23 @@ def run_offboarding(
     results.append(_run("Reset Password", lambda: reset_password(client, user_id)))
     results.append(_run("Revoke Sessions", lambda: revoke_sessions(client, user_id)))
 
+    if not skip_rename:
+        results.append(_run("Rename (zzInactive prefix)", lambda: prepend_display_name(client, user_id)))
     if not skip_hide_gal:
         results.append(_run("Hide from GAL", lambda: hide_from_gal(client, user_id)))
     if not skip_manager:
         results.append(_run("Remove Manager", lambda: remove_manager(client, user_id)))
     if not skip_groups:
         results.append(_run("Remove from Groups", lambda: remove_groups(client, user_id)))
+    if not skip_convert_mailbox:
+        results.append(_run("Convert to Shared Mailbox", lambda: convert_to_shared_mailbox(client, user_id)))
+    if not skip_manager_perms:
+        results.append(
+            _run(
+                "Grant Manager Mailbox Access",
+                lambda: grant_manager_mailbox_access(client, user_id, user_upn),
+            )
+        )
     if not skip_licenses:
         results.append(_run("Remove Licenses", lambda: remove_licenses(client, user_id)))
     if not skip_mfa:

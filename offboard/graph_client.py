@@ -10,6 +10,7 @@ from typing import Any, Optional
 import requests
 
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
+GRAPH_BETA = "https://graph.microsoft.com/beta"
 
 
 class GraphError(Exception):
@@ -79,6 +80,14 @@ class GraphClient:
     def delete(self, path: str) -> None:
         resp = self._session.delete(self._url(path))
         self._raise_for_status(resp)
+
+    def post_beta(self, path: str, data: Optional[dict] = None) -> Optional[dict]:
+        """POST to the Graph API **beta** endpoint (used for preview features)."""
+        resp = self._session.post(
+            f"{GRAPH_BETA}{path}", json=data if data is not None else {}
+        )
+        self._raise_for_status(resp)
+        return self._json_or_none(resp)
 
     # ------------------------------------------------------------------
     # Pagination helper

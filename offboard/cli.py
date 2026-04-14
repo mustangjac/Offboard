@@ -79,8 +79,36 @@ def _results_table(results: list[dict]) -> Table:
             status = Text("PASS", style="bold green")
         else:
             status = Text("FAIL", style="bold red")
-        table.add_row(r["task"], status, r["message"])
+        msg = r["message"]
+        # Long messages (e.g. PowerShell instructions) are truncated in the table;
+        # they are displayed in full in a dedicated panel below.
+        if len(msg) > 72:
+            msg = msg[:69] + "..."
+        table.add_row(r["task"], status, msg)
     return table
+
+
+def _powershell_panels(results: list[dict]) -> None:
+    """Print a panel for every failed task that carries PowerShell fallback commands."""
+    for r in results:
+        if r["success"]:
+            continue
+        details = r.get("details") or {}
+        ps_cmds: list[str] = details.get("powershell_commands", [])
+        if not ps_cmds:
+            continue
+        manager_info = ""
+        if details.get("manager_upn"):
+            manager_info = f"Manager: [cyan]{details['manager']}[/cyan] ({details['manager_upn']})\n\n"
+        cmd_text = "\n".join(ps_cmds)
+        console.print(
+            Panel(
+                f"{manager_info}[bold]Exchange Online PowerShell commands:[/bold]\n\n"
+                f"[yellow]{cmd_text}[/yellow]",
+                title=f"[bold red]Manual step required — {r['task']}[/bold red]",
+                border_style="red",
+            )
+        )
 
 
 def _build_report(user: dict, results: list[dict]) -> str:
@@ -102,7 +130,7 @@ def _build_report(user: dict, results: list[dict]) -> str:
         status = "OK  " if r["success"] else "FAIL"
         lines.append(f"  [{status}] {r['task']}: {r['message']}")
 
-    # Redact password in the summary; show separately if present.
+    # Generated password — shown separately so it's easy to find.
     for r in results:
         if r["task"] == "Reset Password" and r["success"] and r.get("details"):
             lines += [
@@ -111,7 +139,20 @@ def _build_report(user: dict, results: list[dict]) -> str:
                 f"  {r['details']['password']}",
             ]
 
-    lines += ["", "=" * 60]
+    # PowerShell fallback commands for any tasks that couldn't use Graph API.
+    ps_sections: list[list[str]] = []
+    for r in results:
+        cmds: list[str] = (r.get("details") or {}).get("powershell_commands", [])
+        if cmds:
+            ps_sections.append([f"  Task: {r['task']}"] + [f"    {c}" for c in cmds])
+
+    if ps_sections:
+        lines += ["", "Manual Steps (Exchange Online PowerShell)"]
+        for section in ps_sections:
+            lines += section
+            lines.append("")
+
+    lines += ["=" * 60]
     return "\n".join(lines)
 
 
@@ -135,12 +176,15 @@ def _build_report(user: dict, results: list[dict]) -> str:
 @click.option("--ooo-message", metavar="TEXT", help="Custom out-of-office reply text.")
 @click.option("--job-title", metavar="TEXT", help="Overwrite job title (e.g. 'Former Employee').")
 @click.option("--department", metavar="TEXT", help="Overwrite department field.")
+@click.option("--skip-rename", is_flag=True, help="Skip prepending 'zzInactive - ' to display name.")
 @click.option("--skip-groups", is_flag=True, help="Skip removing from groups.")
 @click.option("--skip-licenses", is_flag=True, help="Skip removing licenses.")
 @click.option("--skip-mfa", is_flag=True, help="Skip removing MFA methods.")
 @click.option("--skip-ooo", is_flag=True, help="Skip setting out-of-office reply.")
 @click.option("--skip-hide-gal", is_flag=True, help="Skip hiding user from GAL.")
-@click.option("--skip-manager", is_flag=True, help="Skip removing manager relationship.")
+@click.option("--skip-manager", is_flag=True, help="Skip removing the directory manager relationship.")
+@click.option("--skip-convert-mailbox", is_flag=True, help="Skip converting mailbox to shared.")
+@click.option("--skip-manager-perms", is_flag=True, help="Skip granting manager Full Access + Send As.")
 @click.option("--dry-run", is_flag=True, help="Show what would be done without making changes.")
 @click.option("--yes", "-y", is_flag=True, help="Skip all confirmation prompts.")
 @click.option("--report", is_flag=True, help="Save a text report file after completion.")
@@ -151,12 +195,15 @@ def main(
     ooo_message: Optional[str],
     job_title: Optional[str],
     department: Optional[str],
+    skip_rename: bool,
     skip_groups: bool,
     skip_licenses: bool,
     skip_mfa: bool,
     skip_ooo: bool,
     skip_hide_gal: bool,
     skip_manager: bool,
+    skip_convert_mailbox: bool,
+    skip_manager_perms: bool,
     dry_run: bool,
     yes: bool,
     report: bool,
@@ -170,7 +217,11 @@ def main(
 
     Required Azure AD app permissions (application or delegated):\n
       User.ReadWrite.All, Group.ReadWrite.All, Directory.ReadWrite.All,\n
-      MailboxSettings.ReadWrite, UserAuthenticationMethod.ReadWrite.All
+      MailboxSettings.ReadWrite, UserAuthenticationMethod.ReadWrite.All\n
+\n
+    Note: mailbox conversion and Full Access / Send As permissions use the\n
+    Graph API beta endpoint.  If those calls are unavailable in your tenant,\n
+    the tool will print the equivalent Exchange Online PowerShell commands.
     """
     console.print(
         Panel.fit(
@@ -249,12 +300,15 @@ def main(
     # ------------------------------------------------------------------
     if dry_run:
         _print_planned_tasks(
+            skip_rename=skip_rename,
             skip_groups=skip_groups,
             skip_licenses=skip_licenses,
             skip_mfa=skip_mfa,
             skip_ooo=skip_ooo,
             skip_hide_gal=skip_hide_gal,
             skip_manager=skip_manager,
+            skip_convert_mailbox=skip_convert_mailbox,
+            skip_manager_perms=skip_manager_perms,
             job_title=job_title,
             department=department,
         )
@@ -274,13 +328,17 @@ def main(
     results = task_module.run_offboarding(
         client,
         user_id,
+        user_upn=user_data.get("userPrincipalName", ""),
         ooo_message=ooo_message,
+        skip_rename=skip_rename,
         skip_groups=skip_groups,
         skip_licenses=skip_licenses,
         skip_mfa=skip_mfa,
         skip_ooo=skip_ooo,
         skip_hide_gal=skip_hide_gal,
         skip_manager=skip_manager,
+        skip_convert_mailbox=skip_convert_mailbox,
+        skip_manager_perms=skip_manager_perms,
         job_title=job_title,
         department=department,
         progress_callback=_on_progress,
@@ -305,6 +363,11 @@ def main(
             f"\n[bold yellow]{success_count}/{len(results)} tasks succeeded, "
             f"{fail_count} failed.[/bold yellow]"
         )
+
+    # ------------------------------------------------------------------
+    # PowerShell fallback panels (for Exchange ACL tasks)
+    # ------------------------------------------------------------------
+    _powershell_panels(results)
 
     # ------------------------------------------------------------------
     # Show generated password
@@ -339,12 +402,15 @@ def main(
 
 def _print_planned_tasks(
     *,
+    skip_rename: bool,
     skip_groups: bool,
     skip_licenses: bool,
     skip_mfa: bool,
     skip_ooo: bool,
     skip_hide_gal: bool,
     skip_manager: bool,
+    skip_convert_mailbox: bool,
+    skip_manager_perms: bool,
     job_title: Optional[str],
     department: Optional[str],
 ) -> None:
@@ -353,22 +419,26 @@ def _print_planned_tasks(
     table.add_column("#", justify="right", style="dim")
     table.add_column("Task")
     table.add_column("Will Run?", justify="center")
+    table.add_column("Note", style="dim")
 
     planned = [
-        ("Block Sign-In", True),
-        ("Reset Password", True),
-        ("Revoke Sessions", True),
-        ("Hide from GAL", not skip_hide_gal),
-        ("Remove Manager", not skip_manager),
-        ("Remove from Groups", not skip_groups),
-        ("Remove Licenses", not skip_licenses),
-        ("Remove MFA Methods", not skip_mfa),
-        ("Set Out-of-Office", not skip_ooo),
-        ("Update Attributes", job_title is not None or department is not None),
+        ("Block Sign-In",              True,                             ""),
+        ("Reset Password",             True,                             ""),
+        ("Revoke Sessions",            True,                             ""),
+        ("Rename (zzInactive prefix)", not skip_rename,                  ""),
+        ("Hide from GAL",              not skip_hide_gal,                ""),
+        ("Remove Manager",             not skip_manager,                 "directory relationship"),
+        ("Remove from Groups",         not skip_groups,                  ""),
+        ("Convert to Shared Mailbox",  not skip_convert_mailbox,         "Graph beta"),
+        ("Grant Manager Mailbox Access", not skip_manager_perms,         "Graph beta / PowerShell fallback"),
+        ("Remove Licenses",            not skip_licenses,                ""),
+        ("Remove MFA Methods",         not skip_mfa,                     ""),
+        ("Set Out-of-Office",          not skip_ooo,                     ""),
+        ("Update Attributes",          job_title is not None or department is not None, "optional"),
     ]
 
-    for idx, (name, will_run) in enumerate(planned, 1):
+    for idx, (name, will_run, note) in enumerate(planned, 1):
         status = "[green]Yes[/green]" if will_run else "[dim]No (skipped)[/dim]"
-        table.add_row(str(idx), name, status)
+        table.add_row(str(idx), name, status, note)
 
     console.print(table)

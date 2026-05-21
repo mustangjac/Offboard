@@ -1,0 +1,19 @@
+services:
+  movievault:
+    build: .
+    container_name: movievault
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount your movies directory here (read-only)
+      - /path/to/your/movies:/movies:ro
+      # Persistent storage for database and thumbnails
+      - movievault-data:/data
+    environment:
+      - MOVIES_DIR=/movies
+      - DATA_DIR=/data
+      - PORT=3000
+    restart: unless-stopped
+
+volumes:
+  movievault-data:

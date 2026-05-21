@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MovieVault</title>
+  <link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0a;
+      --surface: #141414;
+      --surface2: #1e1e1e;
+      --surface3: #2a2a2a;
+      --border: #2e2e2e;
+      --accent: #e50914;
+      --accent-hover: #f6121d;
+      --text: #e5e5e5;
+      --text-muted: #999;
+      --text-dim: #555;
+      --star: #f5c518;
+      --star-empty: #3a3a3a;
+      --radius: 6px;
+      --radius-lg: 10px;
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ── Header ── */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(10, 10, 10, 0.96);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      height: 60px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 20px;
+    }
+
+    .logo {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--accent);
+      letter-spacing: -0.5px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .logo span { color: var(--text); font-weight: 300; }
+
+    .search-wrap {
+      flex: 1;
+      max-width: 380px;
+      position: relative;
+    }
+
+    .search-wrap svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-dim);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 8px 14px 8px 38px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      color: var(--text);
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .search-input::placeholder { color: var(--text-dim); }
+    .search-input:focus { border-color: #555; }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    .scan-status {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .btn {
+      padding: 7px 16px;
+      border-radius: var(--radius);
+      border: none;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-ghost {
+      background: var(--surface3);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { color: var(--text); border-color: #555; }
+
+    /* ── Toolbar ── */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .toolbar-label {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+
+    .btn-group { display: flex; gap: 4px; }
+
+    .chip {
+      padding: 4px 11px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .chip:hover { background: var(--surface3); color: var(--text); }
+
+    .chip.active {
+      background: rgba(229, 9, 20, 0.12);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+
+    .movie-count {
+      margin-left: auto;
+      font-size: 0.8rem;
+      color: var(--text-dim);
+    }
+
+    /* ── Grid ── */
+    .grid-container { padding: 20px; }
+
+    .movie-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 16px;
+    }
+
+    /* ── Movie Card ── */
+    .movie-card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      position: relative;
+    }
+
+    .movie-card:hover {
+      transform: translateY(-4px) scale(1.02);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
+      z-index: 2;
+    }
+
+    .thumb-wrap {
+      aspect-ratio: 16 / 9;
+      background: var(--surface2);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: opacity 0.2s;
+    }
+
+    .thumb-wrap.no-thumb {
+      background: var(--surface2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .thumb-wrap.no-thumb::after {
+      content: '🎬';
+      font-size: 2.5rem;
+      opacity: 0.25;
+    }
+
+    .play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .movie-card:hover .play-overlay { opacity: 1; }
+
+    .play-btn-circle {
+      width: 46px;
+      height: 46px;
+      background: var(--accent);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 12px rgba(229, 9, 20, 0.5);
+      transform: scale(0.9);
+      transition: transform 0.2s;
+    }
+
+    .movie-card:hover .play-btn-circle { transform: scale(1); }
+
+    .duration-badge {
+      position: absolute;
+      bottom: 6px;
+      right: 7px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #ddd;
+      font-size: 0.7rem;
+      padding: 2px 5px;
+      border-radius: 3px;
+      letter-spacing: 0.2px;
+    }
+
+    .res-badge {
+      position: absolute;
+      top: 6px;
+      left: 7px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #aaa;
+      font-size: 0.65rem;
+      padding: 2px 5px;
+      border-radius: 3px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    .card-body { padding: 10px 12px 12px; }
+
+    .card-title {
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--text);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 8px;
+      min-height: 2.3em;
+    }
+
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .card-size {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+    }
+
+    /* ── Stars ── */
+    .stars {
+      display: inline-flex;
+      flex-direction: row-reverse;
+      gap: 1px;
+      cursor: pointer;
+    }
+
+    .stars .star {
+      color: var(--star-empty);
+      font-size: 0.95rem;
+      transition: color 0.08s;
+      user-select: none;
+    }
+
+    .stars:not(:hover) .star.filled { color: var(--star); }
+    .stars:hover .star { color: var(--star); }
+    .stars:hover .star:hover ~ .star { color: var(--star-empty); }
+
+    .stars.large .star { font-size: 1.4rem; }
+
+    /* ── Empty / Loading States ── */
+    .state-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 80px 20px;
+      text-align: center;
+      grid-column: 1 / -1;
+    }
+
+    .state-icon { font-size: 4rem; opacity: 0.3; }
+
+    .state-title {
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .state-desc {
+      font-size: 0.88rem;
+      color: var(--text-dim);
+      max-width: 340px;
+      line-height: 1.6;
+    }
+
+    .state-desc code {
+      background: var(--surface3);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-family: monospace;
+      color: #ccc;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Player Modal ── */
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(0, 0, 0, 0.88);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s, visibility 0.25s;
+    }
+
+    .modal.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 960px;
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8);
+      transform: scale(0.96);
+      transition: transform 0.25s;
+    }
+
+    .modal.open .modal-box { transform: scale(1); }
+
+    .modal-top {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      padding: 10px 14px 0;
+    }
+
+    .close-btn {
+      background: var(--surface3);
+      border: none;
+      color: var(--text-muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 1rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+      line-height: 1;
+    }
+
+    .close-btn:hover { background: #444; color: var(--text); }
+
+    .modal-player {
+      background: #000;
+      line-height: 0;
+    }
+
+    .modal-player video {
+      width: 100%;
+      max-height: 55vw;
+      display: block;
+    }
+
+    .modal-info {
+      padding: 14px 20px 18px;
+    }
+
+    .modal-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+
+    .modal-title {
+      font-size: 1.2rem;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .modal-meta {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .meta-pill {
+      background: var(--surface3);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+    }
+
+    /* Plyr overrides */
+    .plyr--video { border-radius: 0; }
+    .plyr__control--overlaid { background: var(--accent) !important; }
+    .plyr--full-ui input[type=range] { color: var(--accent) !important; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 2000;
+      background: var(--surface3);
+      color: var(--text);
+      padding: 10px 18px;
+      border-radius: var(--radius);
+      font-size: 0.85rem;
+      border-left: 3px solid var(--accent);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+      transform: translateY(10px);
+      opacity: 0;
+      transition: all 0.25s;
+      pointer-events: none;
+    }
+
+    .toast.show { transform: translateY(0); opacity: 1; }
+
+    /* ── Responsive ── */
+    @media (max-width: 600px) {
+      .movie-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
+      .toolbar { gap: 6px; padding: 8px 14px; }
+      .header { padding: 0 14px; }
+      .grid-container { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="logo">Movie<span>Vault</span></div>
+    <div class="search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input type="search" id="search-input" class="search-input" placeholder="Search movies…" autocomplete="off">
+    </div>
+    <div class="header-right">
+      <span id="scan-status" class="scan-status" style="display:none"></span>
+      <button id="scan-btn" class="btn btn-ghost">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="display:inline;vertical-align:-2px;margin-right:5px">
+          <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>Scan
+      </button>
+    </div>
+  </header>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <span class="toolbar-label">Sort</span>
+    <div class="btn-group" id="sort-group">
+      <button class="chip active" data-sort="title">Title <span class="arr"></span></button>
+      <button class="chip" data-sort="date">Added <span class="arr"></span></button>
+      <button class="chip" data-sort="rating">Rating <span class="arr"></span></button>
+      <button class="chip" data-sort="duration">Duration <span class="arr"></span></button>
+      <button class="chip" data-sort="size">Size <span class="arr"></span></button>
+    </div>
+    <div class="divider"></div>
+    <span class="toolbar-label">Filter</span>
+    <div class="btn-group" id="filter-group">
+      <button class="chip" data-min-rating="1">1+ ★</button>
+      <button class="chip" data-min-rating="2">2+ ★</button>
+      <button class="chip" data-min-rating="3">3+ ★</button>
+      <button class="chip" data-min-rating="4">4+ ★</button>
+      <button class="chip" data-min-rating="5">5 ★</button>
+    </div>
+    <span id="movie-count" class="movie-count"></span>
+  </div>
+
+  <!-- Grid -->
+  <div class="grid-container">
+    <div id="movie-grid" class="movie-grid">
+      <div class="state-box">
+        <div class="spinner"></div>
+        <div class="state-title">Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Player Modal -->
+  <div id="player-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-top">
+        <button id="close-player" class="close-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-player">
+        <video id="player-video" controls playsinline></video>
+      </div>
+      <div class="modal-info">
+        <div class="modal-title-row">
+          <h2 id="player-title" class="modal-title"></h2>
+          <div id="player-stars"></div>
+        </div>
+        <div id="player-meta" class="modal-meta"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script src="https://cdn.plyr.io/3.7.8/plyr.polyfilled.js"></script>
+  <script>
+  (() => {
+    'use strict';
+
+    let movies = [];
+    let sortState = { field: 'title', order: 'asc' };
+    let filterState = { search: '', minRating: 0 };
+    let plyrPlayer = null;
+    let toastTimer = null;
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+
+    const pad = n => String(n).padStart(2, '0');
+
+    function fmtDuration(s) {
+      if (!s) return '';
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+      return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+    }
+
+    function fmtSize(b) {
+      if (!b) return '';
+      return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+    }
+
+    function resLabel(w) {
+      if (!w) return '';
+      if (w >= 3840) return '4K';
+      if (w >= 1920) return 'FHD';
+      if (w >= 1280) return 'HD';
+      return `${w}p`;
+    }
+
+    function escHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    // ── Stars HTML ─────────────────────────────────────────────────────────
+
+    function starsHtml(rating, movieId, size = '') {
+      // DOM order 5→1 so CSS flex-direction:row-reverse shows 1→5 visually
+      const sp = [5, 4, 3, 2, 1].map(n =>
+        `<span class="star ${n <= rating ? 'filled' : ''}" data-value="${n}">★</span>`
+      ).join('');
+      return `<div class="stars ${size}" data-id="${movieId}" data-rating="${rating}">${sp}</div>`;
+    }
+
+    // ── Card rendering ─────────────────────────────────────────────────────
+
+    function cardHtml(m) {
+      const dur = fmtDuration(m.duration);
+      const res = resLabel(m.width);
+      return `
+        <div class="movie-card" data-id="${m.id}">
+          <div class="thumb-wrap" id="tw-${m.id}">
+            <img src="/api/thumbnail/${m.id}" alt="" loading="lazy"
+                 onerror="document.getElementById('tw-${m.id}').classList.add('no-thumb');this.remove()">
+            <div class="play-overlay">
+              <div class="play-btn-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="white"><polygon points="5,3 19,12 5,21"/></svg>
+              </div>
+            </div>
+            ${dur ? `<div class="duration-badge">${dur}</div>` : ''}
+            ${res ? `<div class="res-badge">${res}</div>` : ''}
+          </div>
+          <div class="card-body">
+            <div class="card-title">${escHtml(m.title)}</div>
+            <div class="card-footer">
+              ${starsHtml(m.rating, m.id)}
+              <span class="card-size">${fmtSize(m.size)}</span>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderGrid(list) {
+      const grid = document.getElementById('movie-grid');
+      const countEl = document.getElementById('movie-count');
+      countEl.textContent = `${list.length} movie${list.length !== 1 ? 's' : ''}`;
+
+      if (list.length === 0) {
+        const isFiltered = filterState.search || filterState.minRating > 0;
+        grid.innerHTML = `
+          <div class="state-box">
+            <div class="state-icon">${isFiltered ? '🔍' : '🎬'}</div>
+            <div class="state-title">${isFiltered ? 'No matches' : 'Library is empty'}</div>
+            <div class="state-desc">${isFiltered
+              ? 'Try a different search or clear the filters.'
+              : 'Mount your movies folder to <code>/movies</code> in Docker, then click <strong>Scan</strong> to discover files.'
+            }</div>
+            ${!isFiltered ? `<button class="btn btn-primary" onclick="triggerScan()">Scan Library</button>` : ''}
+          </div>`;
+        return;
+      }
+
+      grid.innerHTML = list.map(cardHtml).join('');
+    }
+
+    // ── API calls ──────────────────────────────────────────────────────────
+
+    async function loadMovies() {
+      const p = new URLSearchParams({
+        sort: sortState.field,
+        order: sortState.order,
+        search: filterState.search,
+        minRating: filterState.minRating,
+      });
+      try {
+        const res = await fetch(`/api/movies?${p}`);
+        movies = await res.json();
+        renderGrid(movies);
+      } catch {
+        showToast('Failed to load library');
+      }
+    }
+
+    async function setRating(movieId, newRating) {
+      await fetch(`/api/movies/${movieId}/rating`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: newRating }),
+      });
+      const m = movies.find(x => x.id === movieId);
+      if (m) m.rating = newRating;
+      // Update all stars widgets with this movie id
+      document.querySelectorAll(`.stars[data-id="${movieId}"]`).forEach(el => {
+        el.dataset.rating = newRating;
+        el.querySelectorAll('.star').forEach(s => {
+          s.classList.toggle('filled', parseInt(s.dataset.value) <= newRating);
+        });
+      });
+    }
+
+    async function triggerScan() {
+      try {
+        await fetch('/api/scan', { method: 'POST' });
+        pollScan();
+      } catch {
+        showToast('Scan failed to start');
+      }
+    }
+
+    async function pollScan() {
+      const scanBtn = document.getElementById('scan-btn');
+      const statusEl = document.getElementById('scan-status');
+
+      try {
+        const res = await fetch('/api/status');
+        const s = await res.json();
+
+        if (s.scanning) {
+          scanBtn.disabled = true;
+          scanBtn.innerHTML = `<span style="opacity:.6">Scanning…</span>`;
+          statusEl.style.display = 'inline';
+          statusEl.textContent = s.total > 0
+            ? `${s.processed} / ${s.total}`
+            : 'Discovering…';
+          setTimeout(pollScan, 800);
+        } else {
+          scanBtn.disabled = false;
+          scanBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="display:inline;vertical-align:-2px;margin-right:5px"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Scan`;
+          statusEl.style.display = 'none';
+          showToast(`Library updated — ${s.count} movies`);
+          loadMovies();
+        }
+      } catch {
+        setTimeout(pollScan, 2000);
+      }
+    }
+
+    // ── Player ─────────────────────────────────────────────────────────────
+
+    function openPlayer(movieId) {
+      const m = movies.find(x => x.id === movieId);
+      if (!m) return;
+
+      const modal   = document.getElementById('player-modal');
+      const video   = document.getElementById('player-video');
+      const titleEl = document.getElementById('player-title');
+      const metaEl  = document.getElementById('player-meta');
+      const starsEl = document.getElementById('player-stars');
+
+      titleEl.textContent = m.title;
+      starsEl.innerHTML = starsHtml(m.rating, m.id, 'large');
+
+      const metaParts = [
+        m.duration  && fmtDuration(m.duration),
+        m.size      && fmtSize(m.size),
+        m.width     && `${m.width}×${m.height}`,
+        m.codec     && m.codec.toUpperCase(),
+        m.filename  && m.filename.split('.').pop().toUpperCase(),
+      ].filter(Boolean);
+
+      metaEl.innerHTML = metaParts.map(p => `<span class="meta-pill">${escHtml(p)}</span>`).join('');
+
+      video.src = `/api/stream/${movieId}`;
+      modal.classList.add('open');
+
+      if (plyrPlayer) { try { plyrPlayer.destroy(); } catch {} }
+      plyrPlayer = new Plyr(video, {
+        controls: [
+          'play', 'rewind', 'fast-forward', 'progress',
+          'current-time', 'duration', 'mute', 'volume',
+          'settings', 'pip', 'airplay', 'fullscreen',
+        ],
+        settings: ['speed'],
+        speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
+        keyboard: { focused: true, global: false },
+      });
+      plyrPlayer.play().catch(() => {});
+    }
+
+    function closePlayer() {
+      const modal = document.getElementById('player-modal');
+      modal.classList.remove('open');
+      if (plyrPlayer) {
+        try { plyrPlayer.pause(); plyrPlayer.destroy(); } catch {}
+        plyrPlayer = null;
+      }
+      document.getElementById('player-video').src = '';
+    }
+
+    // ── Events ─────────────────────────────────────────────────────────────
+
+    // Card click → open player
+    document.getElementById('movie-grid').addEventListener('click', e => {
+      if (e.target.closest('.stars')) return;
+      const card = e.target.closest('.movie-card');
+      if (card) openPlayer(card.dataset.id);
+    });
+
+    // Star rating clicks (grid + modal, via delegation)
+    document.addEventListener('click', e => {
+      const star = e.target.closest('.star');
+      if (!star) return;
+      const starsEl = star.closest('.stars');
+      if (!starsEl) return;
+      e.stopPropagation();
+
+      const movieId = starsEl.dataset.id;
+      const val = parseInt(star.dataset.value);
+      const current = parseInt(starsEl.dataset.rating);
+      const next = val === current ? 0 : val;
+
+      setRating(movieId, next).then(() => {
+        showToast(next === 0 ? 'Rating cleared' : `Rated ${next} star${next > 1 ? 's' : ''}`);
+      });
+    });
+
+    // Close modal
+    document.getElementById('close-player').addEventListener('click', closePlayer);
+    document.getElementById('player-modal').addEventListener('click', e => {
+      if (e.target === document.getElementById('player-modal')) closePlayer();
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closePlayer();
+    });
+
+    // Search (debounced)
+    let searchTimer;
+    document.getElementById('search-input').addEventListener('input', e => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        filterState.search = e.target.value;
+        loadMovies();
+      }, 280);
+    });
+
+    // Sort chips
+    document.getElementById('sort-group').addEventListener('click', e => {
+      const btn = e.target.closest('[data-sort]');
+      if (!btn) return;
+      const field = btn.dataset.sort;
+      if (sortState.field === field) {
+        sortState.order = sortState.order === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortState.field = field;
+        sortState.order = field === 'rating' ? 'desc' : 'asc';
+      }
+      document.querySelectorAll('[data-sort]').forEach(b => {
+        const active = b.dataset.sort === sortState.field;
+        b.classList.toggle('active', active);
+        b.querySelector('.arr').textContent = active ? (sortState.order === 'asc' ? ' ↑' : ' ↓') : '';
+      });
+      loadMovies();
+    });
+
+    // Rating filter chips
+    document.getElementById('filter-group').addEventListener('click', e => {
+      const btn = e.target.closest('[data-min-rating]');
+      if (!btn) return;
+      const val = parseInt(btn.dataset.minRating);
+      filterState.minRating = filterState.minRating === val ? 0 : val;
+      document.querySelectorAll('[data-min-rating]').forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.minRating) === filterState.minRating);
+      });
+      loadMovies();
+    });
+
+    // Scan button
+    document.getElementById('scan-btn').addEventListener('click', triggerScan);
+
+    // ── Init ───────────────────────────────────────────────────────────────
+
+    async function init() {
+      try {
+        const res = await fetch('/api/status');
+        const s = await res.json();
+        if (s.scanning) {
+          pollScan();
+        } else {
+          loadMovies();
+          if (s.count === 0) pollScan(); // auto-scan on first launch
+        }
+      } catch {
+        loadMovies();
+      }
+    }
+
+    // Expose for inline onclick
+    window.triggerScan = triggerScan;
+
+    init();
+  })();
+  </script>
+</body>
+</html>

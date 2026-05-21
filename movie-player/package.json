@@ -1,0 +1,13 @@
+{
+  "name": "movievault",
+  "version": "1.0.0",
+  "description": "Browser-based multi-format movie player",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^9.4.3",
+    "express": "^4.18.3"
+  }
+}
